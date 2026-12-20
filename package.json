@@ -1,0 +1,7 @@
+{
+  "name": "home-panel",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "description": "Chrome side panel extension for smart home control via Home Assistant, styled with Material Design 3."
+}
