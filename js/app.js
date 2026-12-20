@@ -115,6 +115,8 @@ const plural = (n, one, few, many) => {
 };
 
 const hasCredentials = () => state.config.authMode === 'web' || Boolean(state.config.masterToken);
+const sessionLabel = () =>
+  state.config.authMode === 'web' ? 'Сессия home.google.com' : 'Вход через Google';
 const devAuthOpts = () => (state.dev.authBase ? { authUrl: state.dev.authBase } : {});
 
 /* ------------------------------------------------------------------ */
@@ -316,6 +318,13 @@ function overviewHtml() {
 }
 
 function demoBanner() {
+  if (hasCredentials()) {
+    return `<div class="banner">
+      ${icon('smart_toy', 'icon--20')}
+      <span><strong>Демо-режим.</strong> Примерные устройства — ваша сессия сохранена.</span>
+      <button class="banner__action" data-action="resume-session">Вернуться</button>
+    </div>`;
+  }
   return `<div class="banner">
     ${icon('smart_toy', 'icon--20')}
     <span><strong>Демо-режим.</strong> Примерные устройства — войдите в Google, чтобы управлять своим домом.</span>
@@ -708,18 +717,20 @@ function emptyHtml(kind, title, text) {
 
 function renderStatus() {
   if (!dom.status) return;
+  const savedSession = state.mode === 'demo' && hasCredentials();
   const mode = state.mode === 'error' ? 'error' : state.mode === 'demo' ? 'demo' : state.conn === 'online' ? 'online' : '';
   let text;
-  if (state.mode === 'demo') text = 'Демо-режим · примерные данные';
+  if (state.mode === 'demo') text = savedSession ? 'Демо-режим · сессия сохранена' : 'Демо-режим · примерные данные';
   else if (state.mode === 'error') text = state.connDetail || 'Нет связи с Google Home';
   else if (state.conn === 'connecting') text = 'Подключение к Google Home…';
   else if (state.conn === 'limited') text = 'Обновления по опросу';
   else text = `Google Home${state.sourceVersion ? ' · ' + state.sourceVersion : ''}`;
 
+  const tail = state.mode === 'demo' && !savedSession ? 'Войти' : 'Настройки';
   dom.status.innerHTML = `
     <span class="status-dot ${mode ? 'status-dot--' + mode : ''}"></span>
     <span class="status-strip__text">${esc(text)}</span>
-    <span class="status-strip__tail">${state.mode === 'demo' ? 'Войти' : 'Настройки'} ${icon('chevron_right', 'icon--18')}</span>`;
+    <span class="status-strip__tail">${tail} ${icon('chevron_right', 'icon--18')}</span>`;
 }
 
 function renderNav() {
@@ -932,14 +943,13 @@ function renderSheet() {
     ['dark', 'Тёмная', 'bedtime'],
   ];
   const live = state.mode !== 'demo';
+  const savedSession = !live && hasCredentials();
   const accountLabel =
     state.mode === 'demo'
       ? 'Демо-режим'
       : state.mode === 'error'
         ? 'Нет связи'
-        : state.config.authMode === 'web'
-          ? 'Сессия home.google.com'
-          : 'Вход через Google';
+        : sessionLabel();
 
   let account = '';
   if (state.signIn?.active) {
@@ -956,6 +966,14 @@ function renderSheet() {
       <div class="btn-row">
         <button class="btn btn--outlined" data-action="signout">${icon('logout', 'icon--20')} Выйти</button>
         <button class="btn btn--tonal" data-action="demo">${icon('smart_toy', 'icon--20')} Демо</button>
+      </div>`;
+  } else if (savedSession) {
+    account = `<div class="info-row">${icon('account_circle', 'icon--20')} Сохранённая сессия
+        <span class="info-row__value">${esc(sessionLabel())}</span>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn--filled" data-action="resume-session">${icon('home', 'icon--20')} Вернуться</button>
+        <button class="btn btn--outlined" data-action="signout">${icon('logout', 'icon--20')} Выйти</button>
       </div>`;
   } else {
     account = `<button class="btn btn--filled btn--block" data-action="signin-google">
@@ -1217,6 +1235,7 @@ async function connectManual() {
 }
 
 async function signOut() {
+  const wasDemo = state.mode === 'demo';
   await clearOAuthTokenCookie();
   state.signIn = null;
   state.config = { masterToken: '', androidId: '', authMode: 'master' };
@@ -1230,7 +1249,7 @@ async function signOut() {
   });
   closeSheet();
   await boot('demo');
-  toast('Выход выполнен, включён демо-режим');
+  toast(wasDemo ? 'Выход выполнен' : 'Выход выполнен, включён демо-режим');
 }
 
 async function switchToDemo() {
@@ -1238,6 +1257,14 @@ async function switchToDemo() {
   closeSheet();
   await boot('demo');
   toast('Демо-режим включён');
+}
+
+async function switchToLive() {
+  if (!hasCredentials()) return;
+  await storage.set({ ghMode: 'live' });
+  closeSheet();
+  await boot('live');
+  if (state.mode === 'live') toast('Возврат к Google Home');
 }
 
 /* ------------------------------- Events -------------------------------- */
@@ -1373,6 +1400,9 @@ function handleAction(el, event) {
       break;
     case 'demo':
       switchToDemo();
+      break;
+    case 'resume-session':
+      switchToLive();
       break;
     case 'signin-google':
       signInWithGoogle();
